@@ -7,36 +7,34 @@ on:
 jobs:
   build-and-push:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-
     steps:
-    - uses: actions/checkout@v4
+      - name: 'Checkout GitHub Action'
+        uses: actions/checkout@v4
 
-    - name: Azure Login
-      uses: azure/login@v1
-      with:
-        client-id: ${{ secrets.AZURE_CLIENT_ID }}
-        tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-        subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: 'Login via Azure CLI'
+        uses: azure/login@v1
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
 
-    - name: Get the version
-      id: get_version
-      run: echo "VERSION=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+      - name: 'Login to Azure Container Registry'
+        uses: azure/docker-login@v1
+        with:
+          login-server: ${{ secrets.REGISTRY_LOGIN_SERVER }}
+          username: ${{ secrets.REGISTRY_USERNAME }}
+          password: ${{ secrets.REGISTRY_PASSWORD }}
 
-    - name: Build and Push Docker images
-      run: |
-        ACR_NAME="${{ secrets.ACR_NAME }}"
-        VERSION="${{ steps.get_version.outputs.VERSION }}"
+      - name: 'Get the release version'
+        id: get_version
+        run: echo "VERSION=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
 
-        az acr login --name "$ACR_NAME"
+      - name: 'Build and push Docker images'
+        run: |
+          VERSION="${{ steps.get_version.outputs.VERSION }}"
+          REGISTRY_URL="${{ secrets.REGISTRY_LOGIN_SERVER }}"
 
-        for SERVICE in $(ls -d src/*); do
-          SERVICE_NAME=$(basename "$SERVICE")
-          echo "Building and pushing Docker image for: $SERVICE_NAME"
-
-          docker build -t "$ACR_NAME.azurecr.io/$SERVICE_NAME:$VERSION" "$SERVICE"
-
-          docker push "$ACR_NAME.azurecr.io/$SERVICE_NAME:$VERSION"
-        done
+          for SERVICE_PATH in $(ls -d src/*); do
+            SERVICE_NAME=$(basename "$SERVICE_PATH")
+            echo "--- Building and pushing $SERVICE_NAME ---"
+            docker build . -f "$SERVICE_PATH/Dockerfile" -t "$REGISTRY_URL/$SERVICE_NAME:$VERSION"
+            docker push "$REGISTRY_URL/$SERVICE_NAME:$VERSION"
+          done
